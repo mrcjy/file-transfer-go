@@ -15,6 +15,7 @@ type Config struct {
 	Port        int
 	FrontendDir string
 	TurnConfig  TurnConfig
+	StunUrls    []string
 }
 
 // TurnConfig TURN服务器配置
@@ -79,6 +80,7 @@ func showHelp() {
 	fmt.Println("    TURN_USERNAME=user     - TURN服务器用户名")
 	fmt.Println("    TURN_PASSWORD=pass     - TURN服务器密码")
 	fmt.Println("    TURN_REALM=localhost   - TURN服务器域")
+	fmt.Println("    STUN_URLS=...          - STUN服务器列表(逗号分隔)")
 	fmt.Println("  命令行参数:")
 	flag.PrintDefaults()
 	fmt.Println("")
@@ -127,6 +129,27 @@ func loadConfig() *Config {
 		turnRealm = "localhost"
 	}
 
+	// STUN 配置
+	var stunUrls []string
+	envStunUrls := os.Getenv("STUN_URLS")
+	if envStunUrls != "" {
+		urls := strings.Split(envStunUrls, ",")
+		for _, url := range urls {
+			if strings.TrimSpace(url) != "" {
+				stunUrls = append(stunUrls, strings.TrimSpace(url))
+			}
+		}
+	} else {
+		// 默认STUN服务器
+		stunUrls = []string{
+			"stun:stun.easyvoip.com:3478",
+			"stun:stun.miwifi.com:3478",
+			"stun:stun.l.google.com:19302",
+			"stun:stun1.l.google.com:19302",
+			"stun:global.stun.twilio.com:3478",
+		}
+	}
+
 	// 定义命令行参数
 	var port = flag.Int("port", defaultPort, "服务器监听端口 (可通过 PORT 环境变量设置)")
 	var help = flag.Bool("help", false, "显示帮助信息")
@@ -148,6 +171,7 @@ func loadConfig() *Config {
 			Password: turnPassword,
 			Realm:    turnRealm,
 		},
+		StunUrls: stunUrls,
 	}
 
 	return config
@@ -174,5 +198,13 @@ func logConfig(config *Config) {
 		log.Printf("   域: %s", config.TurnConfig.Realm)
 	} else {
 		log.Printf("❌ TURN服务器已禁用")
+	}
+
+	// 记录 STUN 配置信息
+	if len(config.StunUrls) > 0 {
+		log.Printf("🌐 STUN服务器列表 (%d个):", len(config.StunUrls))
+		for _, url := range config.StunUrls {
+			log.Printf("   - %s", url)
+		}
 	}
 }

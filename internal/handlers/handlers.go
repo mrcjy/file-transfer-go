@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 
@@ -11,6 +12,7 @@ import (
 type Handler struct {
 	webrtcService *services.WebRTCService
 	turnService   *services.TurnService
+	stunUrls      []string
 }
 
 func NewHandler() *Handler {
@@ -22,6 +24,11 @@ func NewHandler() *Handler {
 // SetTurnService 设置TURN服务实例
 func (h *Handler) SetTurnService(turnService *services.TurnService) {
 	h.turnService = turnService
+}
+
+// SetStunUrls 设置STUN服务器列表
+func (h *Handler) SetStunUrls(stunUrls []string) {
+	h.stunUrls = stunUrls
 }
 
 // HandleWebRTCWebSocket 处理WebRTC信令WebSocket连接
@@ -205,6 +212,66 @@ func (h *Handler) AdminStatusHandler(w http.ResponseWriter, r *http.Request) {
 			"webrtc": webrtcStatus,
 			"turn":   turnStatus,
 		},
+	}
+
+	json.NewEncoder(w).Encode(response)
+}
+
+// IceServerConfig 前端使用的ICE服务器配置结构
+type IceServerConfig struct {
+	ID         string `json:"id"`
+	URLs       string `json:"urls"`
+	Username   string `json:"username,omitempty"`
+	Credential string `json:"credential,omitempty"`
+	Type       string `json:"type"`
+	Enabled    bool   `json:"enabled"`
+	IsDefault  bool   `json:"isDefault"`
+}
+
+// GetIceServersHandler 获取所有ICE服务器配置（STUN和TURN）
+func (h *Handler) GetIceServersHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method != http.MethodGet {
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"success": false,
+			"message": "方法不允许",
+		})
+		return
+	}
+
+	var iceServers []IceServerConfig
+
+	// 1. 添加STUN服务器
+	for i, url := range h.stunUrls {
+		iceServers = append(iceServers, IceServerConfig{
+			ID:        fmt.Sprintf("stun-%d", i+1),
+			URLs:      url,
+			Type:      "stun",
+			Enabled:   true,
+			IsDefault: true,
+		})
+	}
+
+	// 2. 添加TURN服务器（如果启用）
+	if h.turnService != nil && h.turnService.IsRunning() {
+		turnInfo := h.turnService.GetTurnServerInfo()
+		for i, url := range turnInfo.URLs {
+			iceServers = append(iceServers, IceServerConfig{
+				ID:         fmt.Sprintf("turn-%d", i+1),
+				URLs:       url,
+				Username:   turnInfo.Username,
+				Credential: turnInfo.Credential,
+				Type:       "turn",
+				Enabled:    true,
+				IsDefault:  true,
+			})
+		}
+	}
+
+	response := map[string]interface{}{
+		"success": true,
+		"data":    iceServers,
 	}
 
 	json.NewEncoder(w).Encode(response)

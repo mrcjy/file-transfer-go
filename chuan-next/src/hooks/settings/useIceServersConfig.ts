@@ -10,7 +10,8 @@ export interface IceServerConfig {
   isDefault?: boolean; // 标记是否为默认服务器
 }
 
-const DEFAULT_ICE_SERVERS: IceServerConfig[] = [
+// 默认的ICE服务器配置，作为后备
+const FALLBACK_ICE_SERVERS: IceServerConfig[] = [
   {
     id: 'easyvoip-stun',
     urls: 'stun:stun.easyvoip.com:3478',
@@ -18,7 +19,7 @@ const DEFAULT_ICE_SERVERS: IceServerConfig[] = [
     enabled: true,
     isDefault: true,
   },
-   {
+  {
     id: 'miwifi-stun',
     urls: 'stun:stun.miwifi.com:3478',
     type: 'stun',
@@ -50,13 +51,39 @@ const DEFAULT_ICE_SERVERS: IceServerConfig[] = [
 
 const STORAGE_KEY = 'webrtc-ice-servers-config-090901';
 
+// 获取后端API的基础URL
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || '';
+
 export function useIceServersConfig() {
   const [iceServers, setIceServers] = useState<IceServerConfig[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [defaultServers, setDefaultServers] = useState<IceServerConfig[]>(FALLBACK_ICE_SERVERS);
+
+  // 从后端获取默认配置
+  const fetchDefaultConfig = useCallback(async (): Promise<IceServerConfig[]> => {
+    try {
+      const response = await fetch(`${API_BASE}/api/ice-servers`);
+      if (response.ok) {
+        const result = await response.json();
+        if (result.success && Array.isArray(result.data)) {
+          return result.data;
+        }
+      }
+    } catch (error) {
+      console.warn('获取ICE服务器配置失败，使用内置默认值', error);
+    }
+    return FALLBACK_ICE_SERVERS;
+  }, []);
 
   // 加载配置
-  const loadConfig = useCallback(() => {
+  const loadConfig = useCallback(async () => {
+    setIsLoading(true);
     try {
+      // 首先获取最新的默认配置
+      const defaults = await fetchDefaultConfig();
+      setDefaultServers(defaults);
+
+      // 然后检查本地存储
       const savedConfig = localStorage.getItem(STORAGE_KEY);
       if (savedConfig) {
         const parsed = JSON.parse(savedConfig);
@@ -64,19 +91,19 @@ export function useIceServersConfig() {
         const serversWithDefaults = parsed.map((server: any) => ({
           ...server,
           isDefault: server.isDefault !== undefined ? server.isDefault : 
-            DEFAULT_ICE_SERVERS.some(defaultServer => defaultServer.id === server.id)
+            defaults.some(defaultServer => defaultServer.id === server.id)
         }));
         setIceServers(serversWithDefaults);
       } else {
-        setIceServers(DEFAULT_ICE_SERVERS);
+        setIceServers(defaults);
       }
     } catch (error) {
       console.error('加载ICE服务器配置失败:', error);
-      setIceServers(DEFAULT_ICE_SERVERS);
+      setIceServers(FALLBACK_ICE_SERVERS);
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [fetchDefaultConfig]);
 
   // 保存配置
   const saveConfig = useCallback((servers: IceServerConfig[]) => {
@@ -121,8 +148,8 @@ export function useIceServersConfig() {
 
   // 恢复默认配置
   const resetToDefault = useCallback(() => {
-    saveConfig(DEFAULT_ICE_SERVERS);
-  }, [saveConfig]);
+    saveConfig(defaultServers);
+  }, [saveConfig, defaultServers]);
 
   // 获取WebRTC格式的配置
   const getWebRTCConfig = useCallback((): RTCIceServer[] => {
@@ -190,40 +217,48 @@ export function useIceServersConfig() {
 }
 
 // 独立的函数，用于在非React组件中获取ICE服务器配置
-export function getIceServersConfig(): RTCIceServer[] {
+export async function getIceServersConfig(): Promise<RTCIceServer[]> {
+  // 定义默认值
+  const fallbackServers = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+  ];
+
   if (typeof window === 'undefined') {
-    // 服务器端默认配置
-    return [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' },
-    ];
+    return fallbackServers;
   }
 
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (!saved) {
-      // 返回默认配置的WebRTC格式
-      return DEFAULT_ICE_SERVERS
-        .filter(server => server.enabled)
-        .map(server => {
-          const rtcServer: RTCIceServer = {
-            urls: server.urls,
-          };
-          
-          if (server.username) {
-            rtcServer.username = server.username;
-          }
-          
-          if (server.credential) {
-            rtcServer.credential = server.credential;
-          }
-          
-          return rtcServer;
-        });
+    // 1. 尝试从API获取默认配置（为了保证最新）
+    // 注意：这里是一个简单的fetch，不依赖React状态
+    let apiDefaults: IceServerConfig[] = [];
+    try {
+      const response = await fetch(`${API_BASE}/api/ice-servers`);
+      if (response.ok) {
+        const result = await response.json();
+        if (result.success && Array.isArray(result.data)) {
+          apiDefaults = result.data;
+        }
+      }
+    } catch (e) {
+      // 忽略API错误
     }
 
-    const iceServers: IceServerConfig[] = JSON.parse(saved);
-    return iceServers
+    // 2. 获取本地存储
+    const saved = localStorage.getItem(STORAGE_KEY);
+
+    let serversToUse: IceServerConfig[] = [];
+
+    if (!saved) {
+      // 如果没有本地存储，优先使用API返回的默认值，否则使用fallback
+      serversToUse = apiDefaults.length > 0 ? apiDefaults : FALLBACK_ICE_SERVERS;
+    } else {
+      // 如果有本地存储，解析它
+      serversToUse = JSON.parse(saved);
+    }
+
+    // 3. 转换为RTCIceServer格式
+    return serversToUse
       .filter(server => server.enabled)
       .map(server => {
         const rtcServer: RTCIceServer = {
@@ -242,10 +277,6 @@ export function getIceServersConfig(): RTCIceServer[] {
       });
   } catch (error) {
     console.error('获取ICE服务器配置失败:', error);
-    // 发生错误时返回默认配置
-    return [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' },
-    ];
+    return fallbackServers;
   }
 }
