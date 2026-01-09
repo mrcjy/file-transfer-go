@@ -65,6 +65,9 @@ func setupAPIRoutes(r *chi.Mux, h *handlers.Handler, config *Config) {
 	r.Post("/api/create-room", h.CreateRoomHandler)
 	r.Get("/api/room-info", h.WebRTCRoomStatusHandler)
 
+	// ICE服务器配置API
+	r.Get("/api/ice-servers", h.GetIceServersHandler)
+
 	// TURN服务器API（仅在启用时可用）
 	if config.TurnConfig.Enabled {
 		r.Get("/api/turn/stats", h.TurnStatsHandler)

@@ -192,7 +192,7 @@ export function useWebRTCConnectionCore(
   }, [stateManager]);
 
   // 创建 PeerConnection 和相关设置
-  const createPeerConnection = useCallback((ws: WebSocket, role: 'sender' | 'receiver', isReconnect: boolean = false) => {
+  const createPeerConnection = useCallback(async (ws: WebSocket, role: 'sender' | 'receiver', isReconnect: boolean = false) => {
     console.log('[ConnectionCore] 🔧 创建PeerConnection...', { role, isReconnect });
 
     // 如果已经存在PeerConnection，先关闭它
@@ -202,7 +202,7 @@ export function useWebRTCConnectionCore(
     }
 
     // 获取用户配置的ICE服务器
-    const iceServers = getIceServersConfig();
+    const iceServers = await getIceServersConfig();
     console.log('[ConnectionCore] 🧊 使用ICE服务器配置:', iceServers);
 
     // 创建 PeerConnection
@@ -445,7 +445,7 @@ export function useWebRTCConnectionCore(
                   }
 
                   // 对方加入后，创建PeerConnection
-                  const pc = createPeerConnection(ws, role, reconnectState.isReconnect);
+                  const pc = await createPeerConnection(ws, role, reconnectState.isReconnect);
 
                   // 设置轨道管理器的引用
                   trackManager.setPeerConnection(pc);
@@ -475,7 +475,7 @@ export function useWebRTCConnectionCore(
                   }
 
                   // 对方加入后，立即创建PeerConnection，准备接收offer
-                  const pc = createPeerConnection(ws, role, reconnectState.isReconnect);
+                  const pc = await createPeerConnection(ws, role, reconnectState.isReconnect);
 
                   // 设置轨道管理器的引用
                   trackManager.setPeerConnection(pc);
@@ -494,7 +494,7 @@ export function useWebRTCConnectionCore(
                 let pcOffer = pcRef.current;
                 if (!pcOffer) {
                   console.log('[ConnectionCore] 🔧 PeerConnection不存在，先创建它');
-                  pcOffer = createPeerConnection(ws, role, reconnectState.isReconnect);
+                  pcOffer = await createPeerConnection(ws, role, reconnectState.isReconnect);
 
                   // 设置轨道管理器的引用
                   trackManager.setPeerConnection(pcOffer);
@@ -557,7 +557,7 @@ export function useWebRTCConnectionCore(
                   // 如果PeerConnection不存在，先创建它
                   if (!pcAnswer) {
                     console.log('[ConnectionCore] 🔧 PeerConnection不存在，先创建它');
-                    pcAnswer = createPeerConnection(ws, role, reconnectState.isReconnect);
+                    pcAnswer = await createPeerConnection(ws, role, reconnectState.isReconnect);
 
                     // 设置轨道管理器的引用
                     trackManager.setPeerConnection(pcAnswer);
@@ -615,7 +615,7 @@ export function useWebRTCConnectionCore(
                 let pcIce = pcRef.current;
                 if (!pcIce) {
                   console.log('[ConnectionCore] 🔧 PeerConnection不存在，先创建它');
-                  pcIce = createPeerConnection(ws, role, reconnectState.isReconnect);
+                  pcIce = await createPeerConnection(ws, role, reconnectState.isReconnect);
 
                   // 等待一小段时间确保PeerConnection完全初始化
                   await new Promise(resolve => setTimeout(resolve, 100));

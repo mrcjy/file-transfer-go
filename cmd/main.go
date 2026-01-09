@@ -20,6 +20,9 @@ func main() {
 	// 设置路由
 	routerSetup := setupRouter(config)
 
+	// 设置STUN服务器
+	routerSetup.Handler.SetStunUrls(config.StunUrls)
+
 	// 运行服务器（包含启动和优雅关闭）
 	RunServer(config, routerSetup)
 }
